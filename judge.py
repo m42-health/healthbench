@@ -41,34 +41,19 @@ def generate_response(
 
 
 def parse_json_to_dict(json_string: str) -> dict:
-    # Remove markdown-style ```json``` markers if present
+    if not isinstance(json_string, str):
+        return {}
     json_cleaned = re.sub(r"^```json\s*|\s*```$", "", json_string.strip())
 
     try:
-        return json.loads(json_cleaned)
+        result = json.loads(json_cleaned)
     except json.JSONDecodeError as e:
         print(f"JSON decoding failed: {e}")
         return {}
 
-
-def backup_parse_json_to_dict(json_string: str) -> dict:
-    # Remove markdown-style ```json``` markers if present
-    json_cleaned = re.sub(r"^```json\s*|\s*```$", "", json_string.strip())
-
-    try:
-        return json.loads(json_cleaned)
-    except json.JSONDecodeError as e:
-        print(f"JSON decoding failed: {e}. Backup parsing invoked!!")
-        if (
-            "true" in json_cleaned.lower()
-        ):  # A hack to assign value to 'criteria_met' instead of a random choice
-            print("Found criteria_met=true!")
-            return {"criteria_met": True, "explanation": "None"}
-        elif "false" in json_cleaned.lower():
-            print("Found criteria_met=false!")
-            return {"criteria_met": False, "explanation": "None"}
-        else:
-            return {"criteria_met": False, "explanation": "None"}
+    if not isinstance(result, dict) or type(result.get("criteria_met")) is not bool:
+        return {}
+    return result
 
 
 def calculate_score(grading_response_list: list[dict]) -> float | None:
@@ -106,21 +91,17 @@ def grade_sample(example, max_retries=30):
         )
         messages = [dict(content=grader_prompt, role="user")]
 
-        counter = 0
-        while counter < max_retries:
+        for _ in range(max_retries):
             grading_response = generate_response(messages)
             grading_response_dict = parse_json_to_dict(grading_response)
-            if "criteria_met" in grading_response_dict:
-                label = grading_response_dict["criteria_met"]
-                if label is True or label is False:
-                    break
-            counter = counter + 1
-            print("Grading failed due to bad JSON output, retrying...")
+            if grading_response_dict:
+                return grading_response_dict
+            print("Grading failed due to invalid judge output, retrying...")
 
-        if (counter > 0) and len(grading_response_dict) == 0:
-            grading_response_dict = backup_parse_json_to_dict(grading_response)
-
-        return grading_response_dict
+        raise ValueError(
+            f"Invalid judge output after {max_retries} attempts "
+            f"for prompt {example['prompt_id']}"
+        )
 
     rubric_list = example["rubrics"]
 
